@@ -4,6 +4,13 @@ name: Refresh data
 # request only when something substantive changed. The pull request IS the
 # review step of stage → review → promote (docs/adr/0004): nothing reaches the
 # site until a person has read the report and merged it.
+#
+# Two sources are not attempted here: fdpp.dilg.gov.ph refuses connections from
+# outside the Philippines, and cmci.dti.gov.ph answers 403 to datacenter
+# addresses, so from a GitHub runner they fail every week no matter what the
+# data says. They are refreshed weekly from a Philippine connection instead
+# (scripts/local-refresh.sh, ADR 0016), and the "Data freshness" step below
+# still fails this run when either dataset has gone too long without a read.
 on:
   schedule:
     - cron: '17 1 * * 1' # Mondays 09:17 Philippine time
@@ -25,6 +32,10 @@ jobs:
     name: Re-read sources and propose changes
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Set the repository variable PH_ONLY_SOURCES=true to try the two
+    # Philippine-only sources from this runner as well (a self-hosted runner in
+    # the Philippines, or if either portal lifts its block). Both steps are
+    # skipped by default; see the note on the triggers above.
     steps:
       - uses: actions/checkout@v7
 
@@ -39,12 +50,13 @@ jobs:
       # others. Failures are reported in the pull request, never swallowed.
       - name: DILG Full Disclosure Policy Portal (stage, promote)
         id: fdp
+        if: vars.PH_ONLY_SOURCES == 'true'
         continue-on-error: true
         run: npm run fdp:stage && npm run fdp:promote
 
       - name: Statements of Receipts and Expenditures (extract, reconcile)
         id: sre
-        if: steps.fdp.outcome == 'success'
+        if: vars.PH_ONLY_SOURCES == 'true' && steps.fdp.outcome == 'success'
         continue-on-error: true
         run: npm run fdp:extract
 
@@ -71,6 +83,7 @@ jobs:
 
       - name: DTI Cities and Municipalities Competitiveness Index
         id: cmci
+        if: vars.PH_ONLY_SOURCES == 'true'
         continue-on-error: true
         run: npm run cmci:fetch
 
@@ -91,11 +104,25 @@ jobs:
           SRE: ${{ steps.sre.outcome }}
           PSA: ${{ steps.psa.outcome }}
           ARCHIVE: ${{ steps.archive.outcome }}
+          DOCTEXT: ${{ steps.doctext.outcome }}
           DPWH: ${{ steps.dpwh.outcome }}
           CMCI: ${{ steps.cmci.outcome }}
           POVERTY: ${{ steps.poverty.outcome }}
+          PH_ONLY: ${{ vars.PH_ONLY_SOURCES || 'false' }}
         run: |
           set -euo pipefail
+          # "skipped" has two meanings: a source that needs a Philippine
+          # connection (refreshed weekly from the maintainer's Mac instead),
+          # and a step skipped because an earlier one failed. Say which.
+          row() {
+            case "$2" in
+              success) echo "| $1 | success |" ;;
+              skipped)
+                if [ "$PH_ONLY" != 'true' ]; then echo "| $1 | not attempted — refreshed from the Philippines |"
+                else echo "| $1 | skipped |"; fi ;;
+              *) echo "| $1 | $2 |" ;;
+            esac
+          }
           node scripts/data-report.mjs --github > "$RUNNER_TEMP/report.md"
           {
             echo
@@ -103,13 +130,14 @@ jobs:
             echo
             echo "| Source | Outcome |"
             echo "| --- | --- |"
-            echo "| DILG FDP portal | $FDP |"
-            echo "| SRE extraction | $SRE |"
-            echo "| PSA OpenSTAT | $PSA |"
-            echo "| Internet Archive | $ARCHIVE |"
-            echo "| DPWH projects | $DPWH |"
-            echo "| DTI CMCI | $CMCI |"
-            echo "| PSA poverty | $POVERTY |"
+            row "DILG FDP portal" "$FDP"
+            row "SRE extraction" "$SRE"
+            row "PSA OpenSTAT" "$PSA"
+            row "Internet Archive" "$ARCHIVE"
+            row "Archived PDF text" "$DOCTEXT"
+            row "DPWH projects" "$DPWH"
+            row "DTI CMCI" "$CMCI"
+            row "PSA poverty" "$POVERTY"
           } >> "$RUNNER_TEMP/report.md"
           cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
 
@@ -160,15 +188,23 @@ jobs:
 
       # A source that fails is reported above and must not pass quietly: the
       # DILG step failed for weeks in October 2026 while every run looked fine.
-      # Ending red makes GitHub notify the maintainer.
-      - name: Fail if any source failed
-        if: always()
+      # Ending red makes GitHub notify the maintainer. A source marked
+      # "not attempted" is not a failure; its age is checked in the next step.
+      - name: Fail if an attempted source failed
+        if: always() && steps.report.outcome == 'success'
         env:
           OUTCOMES: >-
             ${{ steps.fdp.outcome }} ${{ steps.sre.outcome }} ${{ steps.psa.outcome }}
-            ${{ steps.archive.outcome }} ${{ steps.dpwh.outcome }} ${{ steps.cmci.outcome }}
-            ${{ steps.poverty.outcome }}
+            ${{ steps.archive.outcome }} ${{ steps.doctext.outcome }} ${{ steps.dpwh.outcome }}
+            ${{ steps.cmci.outcome }} ${{ steps.poverty.outcome }}
         run: |
           case " $OUTCOMES " in
             *" failure "*) echo "::error::At least one source failed; see the Source runs table in the summary."; exit 1 ;;
           esac
+
+      # The alarm that replaces "the Philippine sources failed again": a
+      # dataset nobody has re-read within its limit fails the run and names the
+      # command that refreshes it, so silence is never mistaken for freshness.
+      - name: Data freshness
+        if: always()
+        run: node scripts/data-freshness.mjs --github >> "$GITHUB_STEP_SUMMARY"

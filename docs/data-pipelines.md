@@ -103,8 +103,11 @@ Calatagan count falls.
 ### DTI CMCI
 
 Reads the ranking table for each year DTI offers, in the category Calatagan was ranked in.
-DTI's server wants a browser user agent. A year whose table prints every score as 0.0000 (2018)
-is stored with `score: null`. Never read the LGU profile's contact block (stale, withheld).
+DTI's server wants a browser user agent, **and it refuses datacenter addresses**: on
+5 December 2026 the same request answered 200 from a Philippine line and 403 from a Singapore
+datacenter, so it runs from the Philippines only (ADR 0016). A year whose table prints every
+score as 0.0000 (2018) is stored with `score: null`. Never read the LGU profile's contact block
+(stale, withheld).
 
 ### Internet Archive index
 
@@ -113,11 +116,16 @@ classifies by the filename the municipality chose (unmatched → `other`, never 
 
 ## Scheduled refresh
 
+Two schedules, because two sources answer only Philippine connections (ADR 0016).
+
 `.github/workflows/refresh-data.yml` runs every Monday 09:17 PHT and on demand
 (Actions → Refresh data → Run workflow):
 
-1. Runs each pipeline independently (`continue-on-error`), so one portal outage does not block
-   the others.
+1. Runs each pipeline it can reach independently (`continue-on-error`), so one portal outage does
+   not block the others: PSA OpenStat, the Internet Archive (and archived PDF text), the
+   BetterGov.ph DPWH API, PSA poverty. DILG and DTI CMCI are **not attempted** — their rows in the
+   summary say "refreshed from the Philippines"; set the repository variable
+   `PH_ONLY_SOURCES=true` to try them here anyway (a self-hosted runner in the Philippines).
 2. Runs `npm run check` — the same gate as any pull request.
 3. Writes the change report (ignores retrieval timestamps) plus a table of each source's outcome.
 4. **Only if something substantive changed**, opens or updates the pull request on branch
@@ -125,18 +133,27 @@ classifies by the filename the municipality chose (unmatched → `other`, never 
 5. If GitHub refuses to let the workflow open the pull request, the branch is still pushed and the
    workflow opens or updates an issue, "Data refresh ready for review", with the report and a
    compare link to open the pull request by hand.
-6. Ends **red** if any source failed, so GitHub notifies the maintainer. (In October 2026 the
-   DILG step failed for four weeks behind green runs after DILG changed certificate issuer.)
+6. Ends **red** if a source it attempted failed, so GitHub notifies the maintainer.
+7. Runs `npm run data:freshness`: a dataset past its age limit (45 days for the quarterly and
+   monthly sources, 400 for census and annual ones) fails the run and names the command that
+   refreshes it. This is the alarm that catches a source broken for weeks now that the
+   Philippine-only pipelines are not attempted here.
 
-**DILG is reachable only from the Philippines (observed 5 November 2026).** GitHub's runners (US)
-and a Singapore server both time out connecting to `fdpp.dilg.gov.ph`, while a Philippine
-connection works. The weekly run therefore marks the DILG step failed (and ends red) until it runs
-somewhere in the Philippines. Until then, refresh DILG from a Philippine machine:
-`npm run fdp:stage && npm run fdp:promote && npm run fdp:extract`, then `npm run data:report` and
-commit through review as usual. `scripts/local-dilg-refresh.sh` does all of this in a separate
-worktree (`~/.cache/bettercalatagan-dilg`), pushes `data/dilg-refresh` only when something changed and
-opens a "DILG refresh ready for review" issue; it never pushes to `main`. It can be scheduled weekly
-with a macOS LaunchAgent (the maintainer installs it).
+**The Philippine-only refresh** is `scripts/local-refresh.sh`, run weekly (Mondays 10:00) by the
+LaunchAgent `ph.bettercalatagan.dilg-refresh` on the maintainer's Mac, from a dedicated clone at
+`~/.cache/bettercalatagan-refresh`. It also runs `npm run check`, pushes branch `data/ph-refresh`
+only when something substantive changed, opens or updates "Philippines-only refresh ready for
+review", and — when a source fails — opens or updates "Philippines-only refresh failed" and closes
+it after a clean run. It never pushes to `main`. The clone lives outside `~/Documents` on purpose:
+macOS refuses launchd processes access to Desktop and Documents ("Operation not permitted"), which
+silently killed every scheduled run from November 2026 to December 2026.
+
+**`fdpp.dilg.gov.ph` refuses connections from outside the Philippines.** On 2 December 2026 DILG
+also stopped publishing the name at its own nameservers (NXDOMAIN at `ns1.dilg.gov.ph`), so the
+portal is unreachable from anywhere until DILG restores it; the local refresh then reports the
+failure and keeps the last known-good filings. To refresh by hand:
+`npm run fdp:stage && npm run fdp:promote && npm run fdp:extract`, then `npm run data:report`.
+
 
 Repository setting recommended once: *Settings → Actions → General → Workflow permissions →
 "Allow GitHub Actions to create and approve pull requests".* Without it, step 5 applies.
@@ -156,8 +173,10 @@ Repository setting recommended once: *Settings → Actions → General → Workf
 
 ```bash
 npm ci
-npm run data:refresh     # needs network access to the four sources
+npm run data:refresh     # every pipeline this machine can reach
+npm run data:refresh:ph  # DILG + DTI CMCI only, from a Philippine connection
 npm run data:report      # what changed, in words
+npm run data:freshness   # how long ago each dataset was read, and its limit
 npm run check            # the gate
 ```
 
@@ -173,8 +192,9 @@ workflow refresh them.
    timeouts, retries, and a staging step if the source can fail partially.
 3. Add a Zod schema in `src/data/schemas/`, a module in `src/data/` that parses the generated file,
    and tests with a `SNAPSHOT` never-shrink guard and whatever internal identities the data has.
-4. Add an `npm run` script, a step in `refresh-data.yml`, and an entry in `DATASETS` in
-   `scripts/data-report.mjs`.
+4. Add an `npm run` script, a step in `refresh-data.yml` (or in `scripts/local-refresh.sh` when the
+   source answers only Philippine connections — say which here), an entry in `DATASETS` in
+   `scripts/data-report.mjs` and an age limit in `scripts/data-freshness.mjs`.
 5. Export it under `src/pages/data/` and list it in `src/pages/data/index.json.ts`,
    `src/pages/data/index.astro` and `src/pages/llms.txt.ts`.
 6. Write an ADR if it changes a decision; update SOURCES.md, CHANGELOG.md and AGENTS.md.

@@ -7,6 +7,40 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed — the weekly refresh reported failures it could not fix, and read nothing from the Philippines
+- The Monday workflow no longer marks the two sources that answer only Philippine connections as
+  failed. `fdpp.dilg.gov.ph` refuses outside connections (and, from 2 December 2026, stopped
+  resolving at DILG's own nameservers), and `cmci.dti.gov.ph` answers **403 to datacenter addresses**
+  — a Philippine line gets 200 with the same request. Those pipelines now run weekly from the
+  maintainer's Mac (`scripts/local-refresh.sh`, branch `data/ph-refresh` + a review issue), and the
+  GitHub run reports them as "refreshed from the Philippines". Set `PH_ONLY_SOURCES=true` to try
+  them there anyway. See ADR 0016.
+- The scheduled local refresh had never run: macOS refuses launchd processes access to
+  `~/Documents`, so every run since November died on "Operation not permitted". It now works from a
+  dedicated clone at `~/.cache/bettercalatagan-refresh`, covers DTI CMCI as well as DILG, and opens
+  or updates a "Philippines-only refresh failed" issue so an outage is not silent.
+- `document-text` failures now count in the "any source failed" check; they were left out of it.
+- The weekly run now checks **data freshness** instead of reachability: a dataset past its age limit
+  (45 days for quarterly and monthly sources, 400 for census and annual ones) fails it and names the
+  command that refreshes it (`npm run data:freshness`).
+- Dependency advisories cleared (site and assistant): Astro, `cross-spawn`, `minimatch`, and
+  `ws` through Wrangler. Both audits are back to zero.
+
+### Changed — DPWH contracts carry DPWH's own category again
+- The BetterGov.ph DPWH API changed what its `category` field holds, so a refresh replaces the fund
+  codes it used to return ("GAA 2025 SSP") with DPWH's own category ("Roads", "Buildings and
+  Facilities", …). The fund source stays in `sourceOfFunds`. The 5 December refresh also picked up
+  26DB0225 (drainage along the Nasugbu–Lian–Calatagan road, ₱25.2M, On-Going) and DPWH-reported
+  progress and bidder counts on existing contracts. The type-of-work grouping is unchanged: it reads
+  the description first (`lib/project-kind.ts`). Checked against BLGF's consolidated FY2025 SRE
+  workbook: the 2025 Q1 and Q2 totals match the filings to the centavo
+  (`docs/audits/2026-12-05-data-check.md`).
+
+### Fixed — DILG portal outage recorded, not hidden
+- `fdpp.dilg.gov.ph` does not resolve at DILG's own nameservers as of 2 December 2026 (NXDOMAIN),
+  so no pipeline can read the filings. The last known-good filings stay published; the
+  Philippine-only refresh reports the outage as an issue.
+
 ### Changed — Ask about a document: whole-document answers, fitting suggestions, structure
 - “Summarise”, “explain it simply”, “what is this for”, “like I'm 10” (and Filipino: *buod*, *ipaliwanag*,
   *ano ang ibig sabihin*, *tungkol saan*) now give the assistant the whole document: every page of a

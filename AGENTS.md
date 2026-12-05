@@ -60,15 +60,21 @@ the assistant, a Cloudflare Worker in `worker/` with its own `package.json` (ADR
 | `npm run check` | **The gate:** `astro check` + ESLint + Vitest + build. Must pass before every commit. |
 | `npm run test` | Vitest (`src/**/*.test.ts`), civic-data guardrails included |
 | `npm run preview` | Serve `dist/` (also proxies reader paths) |
-| `npm run data:refresh` | Re-run every data pipeline (needs network to `*.gov.ph`, `archive.org`) |
+| `npm run data:refresh` | Re-run every data pipeline this machine can reach |
+| `npm run data:refresh:ph` | DILG disclosures + DTI CMCI, from a Philippine connection (`scripts/local-refresh.sh`) |
 | `npm run data:report` | Human-readable diff of generated datasets vs `HEAD` |
+| `npm run data:freshness` | How long ago each dataset was read, and the age limit that fails CI |
 | `npm i --no-save playwright && node scripts/brand.mjs` | Re-render favicon, app icons and OG images from `public/logo-mark.svg` |
 
 CI (`.github/workflows/ci.yml`) runs typecheck, lint, tests, data validation, build,
 generated-data-unchanged, withheld-value leak check and officials check on every push and PR, plus a
 `npm audit` job (site and `worker/`, any severity) on every push and weekly; `.github/dependabot.yml`
 opens grouped weekly update PRs. Keep both audits at zero; fix advisories when they appear.
-`.github/workflows/refresh-data.yml` refreshes data weekly and opens a review PR.
+`.github/workflows/refresh-data.yml` refreshes the sources a GitHub runner can reach weekly and opens
+a review PR; it also fails when a generated dataset passes its age limit (`scripts/data-freshness.mjs`).
+DILG disclosures and DTI CMCI answer only Philippine connections and are refreshed weekly from the
+maintainer's Mac by `scripts/local-refresh.sh` (ADR 0016); the workflow reports them as
+"refreshed from the Philippines", not as failures, and `PH_ONLY_SOURCES=true` makes it try them anyway.
 
 ## 3. Repository map
 
@@ -88,7 +94,7 @@ src/
   styles/             tokens.css (design tokens, light + dark), global.css
 scripts/              Node pipelines (fdp, sre, psa, documents), data-report, brand
 data/staging/         FDP staging file (committed)
-docs/adr/             decisions 0001–0011; docs/data-pipelines.md runbook
+docs/adr/             decisions 0001–0016; docs/data-pipelines.md runbook
 worker/               the assistant: Cloudflare Worker, D1 + Vectorize, eval set (worker/README.md)
 public/               logo*.svg, favicons, og/*.png, fonts/ (self-hosted), agencies/ (badges)
 certs/                TLS intermediates: dilg-intermediates.pem (DILG, old + current), SC E-Library
@@ -314,7 +320,15 @@ indexed. Keep titles ≤ 60 characters and descriptions ≤ 160 where possible.
 - The DILG portal regenerates XLSX per request, so byte hashes are useless; the fingerprint hashes
   the zip central directory (ADR 0004). ~15% of DILG downloads return HTTP 500 at any time.
 - `fdpp.dilg.gov.ph` refuses connections from outside the Philippines (GitHub runners and a Singapore
-  server time out; a Philippine connection works, 5 Nov 2026). Refresh DILG from a Philippine machine.
+  server time out; a Philippine connection works, 5 Nov 2026). On 2 Dec 2026 DILG's own nameservers
+  also returned NXDOMAIN for the name, so the portal is down for everyone until DILG fixes it; keep
+  the last known-good filings and let `scripts/local-refresh.sh` report the outage.
+- `cmci.dti.gov.ph` answers **403 to datacenter addresses** with the same browser user agent that
+  gets 200 from a Philippine line (verified 5 Dec 2026 against GitHub and a Singapore server), so
+  CMCI runs from the Philippines only. A browser user agent alone is not enough.
+- macOS launchd cannot read `~/Documents` or `~/Desktop` ("Operation not permitted"), so a scheduled
+  job must run from a clone outside them (`~/.cache/bettercalatagan-refresh`). A scheduled job that
+  logs nothing but that line has not run at all — check `~/Library/Logs/bettercalatagan-refresh.log`.
 - `calatagan.gov.ph` is offline (no A record). The Internet Archive is the only copy.
 - PSA's website has a bot wall; PSA OpenSTAT (PxWeb API) does not.
 - The PSA land-area value is suspected wrong (10.50 vs 101.50 km²) and is withheld; never publish
