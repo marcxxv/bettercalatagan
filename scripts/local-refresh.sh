@@ -51,18 +51,39 @@ outcome_table() {
 }
 
 # Run one pipeline. Failure is recorded, never fatal: the other source still
-# gets its turn and the issue says exactly which one broke.
+# gets its turn and the issue says exactly which one broke, with the output
+# that shows why — a launchd log nobody opens is not a report.
+failed_outputs=''
 step() {
   name="$1"
   shift
   log "== $name"
-  if "$@"; then
+  output=$(mktemp)
+  if "$@" >"$output" 2>&1; then
+    cat "$output"
     record "$name" success
+    rm -f "$output"
   else
     status=$?
+    cat "$output"
     record "$name" failure
+    failed_outputs="$failed_outputs$name|$output
+"
     log "!! $name failed (exit $status)"
   fi
+}
+
+# The last lines of each failed step, for the failure issue.
+failed_evidence() {
+  printf '%s' "$failed_outputs" | while IFS='|' read -r name file; do
+    [ -n "$name" ] || continue
+    echo "#### $name"
+    echo
+    echo '```'
+    tail -n 15 "$file" 2>/dev/null | sed 's/[[:space:]]*$//'
+    echo '```'
+    echo
+  done
 }
 
 issue_body() {
@@ -137,9 +158,12 @@ if [ "$(failure_count)" -gt 0 ]; then
     echo
     outcome_table
     echo
-    cat "$report"
+    echo '### What the failing steps said'
     echo
+    failed_evidence
     echo 'Run `scripts/local-refresh.sh` by hand after checking the portal, or read the log at `~/Library/Logs/bettercalatagan-refresh.log`.'
+    echo
+    cat "$report"
   } > "$body"
   issue_body "$FAILED_TITLE" "$body" || true
 fi
