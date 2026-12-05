@@ -26,6 +26,7 @@ const DATASETS = [
   { file: 'src/data/generated/sre-financials.json', label: 'Statements of Receipts and Expenditures', list: 'filings', key: 'filingId' },
   { file: 'src/data/generated/psa-population.json', label: 'PSA census by barangay', list: 'barangays', key: 'psgc10' },
   { file: 'src/data/generated/archived-documents.json', label: 'Archived municipal documents', list: 'documents', key: 'id' },
+  { file: 'src/data/generated/document-text.json', label: 'Text of archived documents', list: 'documents' },
   { file: 'src/data/generated/dpwh-projects.json', label: 'DPWH infrastructure projects', list: 'projects', key: 'contractId' },
   { file: 'src/data/generated/cmci.json', label: 'DTI competitiveness index', list: 'years', key: 'year' },
   { file: 'src/data/generated/psa-poverty.json', label: 'PSA poverty statistics (province)', list: 'population.rows', key: 'place+year' },
@@ -67,8 +68,12 @@ function compare({ file, label, list, key }) {
   // `list` may be a dotted path ("population.rows"); `key` may join fields ("place+year").
   const at = (obj) => list.split('.').reduce((o, k) => o?.[k], obj) ?? [];
   const id = (r) => key.split('+').map((k) => r[k]).join(' ');
-  const oldById = new Map(at(before).map((r) => [id(r), r]));
-  const newById = new Map(at(after).map((r) => [id(r), r]));
+  const byId = (dataset) => {
+    const records = at(dataset);
+    return new Map(key ? records.map((record) => [id(record), record]) : Object.entries(records));
+  };
+  const oldById = byId(before);
+  const newById = byId(after);
   const added = [...newById.keys()].filter((id) => !oldById.has(id));
   const removed = [...oldById.keys()].filter((id) => !newById.has(id));
   const changed = [];
@@ -112,7 +117,7 @@ const out = [
   '## Data refresh report',
   '',
   substantive
-    ? 'The sources changed. Review each item against its source before merging; `npm run check` has already passed on this branch.'
+    ? 'The sources changed. Review each item against its source before merging.'
     : 'Nothing changed at the sources since the last refresh.',
   '',
   ...results.flatMap((r) => r.lines),

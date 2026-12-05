@@ -137,15 +137,17 @@ Two schedules, because two sources answer only Philippine connections (ADR 0016)
 7. Runs `npm run data:freshness`: a dataset past its age limit (45 days for the quarterly and
    monthly sources, 400 for census and annual ones) fails the run and names the command that
    refreshes it. The step runs with `--scope=github`, so this runner fails only on the datasets it
-   can refresh: the two Philippine-only datasets warn once past their limit and fail only past
-   twice it — the sign that the local job has stopped as well and nobody is reading them.
+   can refresh: published Philippine snapshots and manually updated map boundaries warn.
+   The Mac job reports actual Philippine source failures. Successful reads without substantive
+   changes leave the published snapshot timestamps in place.
 
 **The Philippine-only refresh** is `scripts/local-refresh.sh`, run weekly (Mondays 10:00) by the
 LaunchAgent `ph.bettercalatagan.dilg-refresh` on the maintainer's Mac, from a dedicated clone at
 `~/.cache/bettercalatagan-refresh`. It also runs `npm run check`, pushes branch `data/ph-refresh`
 only when something substantive changed, opens or updates "Philippines-only refresh ready for
 review", and — when a source fails — opens or updates "Philippines-only refresh failed" and closes
-it after a clean run. It never pushes to `main`. The clone lives outside `~/Documents` on purpose:
+it after a clean run. A failed promotion skips SRE extraction, and a partially successful run
+keeps the failure issue open even when it produces a review branch. It never pushes to `main`. The clone lives outside `~/Documents` on purpose:
 macOS refuses launchd processes access to Desktop and Documents ("Operation not permitted"), which
 silently killed every scheduled run from November 2026 to December 2026.
 

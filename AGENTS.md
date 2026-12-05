@@ -71,10 +71,12 @@ generated-data-unchanged, withheld-value leak check and officials check on every
 `npm audit` job (site and `worker/`, any severity) on every push and weekly; `.github/dependabot.yml`
 opens grouped weekly update PRs. Keep both audits at zero; fix advisories when they appear.
 `.github/workflows/refresh-data.yml` refreshes the sources a GitHub runner can reach weekly and opens
-a review PR; it also fails when a generated dataset passes its age limit (`scripts/data-freshness.mjs`).
+a review PR; it also fails when a dataset the runner can refresh passes its age limit
+(`scripts/data-freshness.mjs`). Published Philippine snapshots and manual map boundaries warn.
 DILG disclosures and DTI CMCI answer only Philippine connections and are refreshed weekly from the
 maintainer's Mac by `scripts/local-refresh.sh` (ADR 0016); the workflow reports them as
-"refreshed from the Philippines", not as failures, and `PH_ONLY_SOURCES=true` makes it try them anyway.
+"refreshed from the Philippines", not as failures, and `PH_ONLY_SOURCES=true` makes it try them anyway. The Mac job closes its failure issue only
+after every attempted step passes.
 
 ## 3. Repository map
 

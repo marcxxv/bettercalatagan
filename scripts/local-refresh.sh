@@ -28,6 +28,15 @@ FAILED_TITLE='Philippines-only refresh failed'
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
 
 # --- Outcomes, one per step ------------------------------------------------
+scratch=$(mktemp -d) || exit 1
+cleanup() {
+  if [ "${refresh_started:-}" = true ]; then
+    git restore --source=HEAD --staged --worktree -- src/data/generated data/staging
+  fi
+  rm -rf "$scratch"
+}
+trap cleanup EXIT
+
 outcomes=''
 record() {
   outcomes="$outcomes$1=$2
@@ -58,7 +67,7 @@ step() {
   name="$1"
   shift
   log "== $name"
-  output=$(mktemp)
+  output=$(mktemp "$scratch/step.XXXXXX") || exit 1
   if "$@" >"$output" 2>&1; then
     cat "$output"
     record "$name" success
@@ -80,7 +89,7 @@ failed_evidence() {
     echo "#### $name"
     echo
     echo '```'
-    tail -n 15 "$file" 2>/dev/null | sed 's/[[:space:]]*$//'
+    tail -n 15 "$file" 2>/dev/null | sed -e 's/[[:space:]]*$//' -e 's@file:///[^ ]*/scripts/@scripts/@g'
     echo '```'
     echo
   done
@@ -107,7 +116,7 @@ close_issue_if_open() {
 # --- Start from a clean origin/main ---------------------------------------
 log "Philippine-only refresh in $REPO"
 if ! git -C "$REPO" fetch --quiet origin main; then
-  body=$(mktemp)
+  body=$(mktemp "$scratch/issue.XXXXXX") || exit 1
   {
     echo 'The scheduled Philippine-only refresh could not fetch `origin/main`.'
     echo
@@ -116,12 +125,17 @@ if ! git -C "$REPO" fetch --quiet origin main; then
   issue_body "$FAILED_TITLE" "$body" || true
   exit 1
 fi
-git -C "$REPO" reset --quiet --hard origin/main
-git -C "$REPO" clean -fdq -e node_modules
 cd "$REPO" || exit 1
+status=$(git status --porcelain) || exit 1
+if [ -n "$status" ]; then
+  log 'The refresh clone has local changes. Use a clean, dedicated clone.'
+  exit 1
+fi
+git switch --quiet --detach origin/main || exit 1
+refresh_started=true
 
 if ! npm ci --silent --no-audit --no-fund; then
-  body=$(mktemp)
+  body=$(mktemp "$scratch/issue.XXXXXX") || exit 1
   {
     echo 'The scheduled Philippine-only refresh could not install dependencies (`npm ci`).'
     echo
@@ -135,24 +149,28 @@ fi
 step 'DILG FDP (stage)' npm run --silent fdp:stage
 if [ "$(last_outcome)" = 'success' ]; then
   step 'DILG FDP (promote)' npm run --silent fdp:promote
-  step 'DILG SRE (extract)' npm run --silent fdp:extract
+  if [ "$(last_outcome)" = 'success' ]; then
+    step 'DILG SRE (extract)' npm run --silent fdp:extract
+  else
+    record 'DILG SRE (extract)' 'skipped — promotion failed'
+  fi
 else
   record 'DILG FDP (promote)' 'skipped — the portal was unreachable'
   record 'DILG SRE (extract)' 'skipped — the portal was unreachable'
 fi
 step 'DTI CMCI' npm run --silent cmci:fetch
 
-if ! npm run --silent check >/dev/null 2>&1; then
-  record 'full check' failure
-fi
+step 'full check' npm run --silent check
 
-report=$(mktemp)
-out=$(mktemp)
-GITHUB_OUTPUT="$out" node scripts/data-report.mjs --github > "$report"
+report="$scratch/report.md"
+out="$scratch/github-output"
+if ! GITHUB_OUTPUT="$out" node scripts/data-report.mjs --github > "$report"; then
+  record 'change report' failure
+fi
 
 # --- Report failure before anything else ----------------------------------
 if [ "$(failure_count)" -gt 0 ]; then
-  body=$(mktemp)
+  body=$(mktemp "$scratch/issue.XXXXXX") || exit 1
   {
     echo 'The scheduled refresh of the sources that only answer Philippine connections did **not** finish cleanly.'
     echo
@@ -168,11 +186,11 @@ if [ "$(failure_count)" -gt 0 ]; then
   issue_body "$FAILED_TITLE" "$body" || true
 fi
 
-if ! grep -q '^substantive=true' "$out"; then
+if ! grep -qs '^substantive=true' "$out"; then
   log "No substantive change."
   if [ "$(failure_count)" -eq 0 ]; then
-    close_issue_if_open "$FAILED_TITLE" || true
-    exit 0
+    close_issue_if_open "$FAILED_TITLE"
+    exit $?
   fi
   exit 1
 fi
@@ -184,13 +202,13 @@ if printf '%s' "$outcomes" | grep -q '^full check=failure$'; then
 fi
 
 # --- Something really changed: push a review branch, never main -----------
-git switch --quiet -C "$BRANCH"
-git add src/data/generated data/staging
+git switch --quiet -C "$BRANCH" || exit 1
+git add src/data/generated data/staging || exit 1
 git -c user.name="BetterCalatagan refresh" -c user.email="noreply@github.com" \
-  commit --quiet -m "Refresh the Philippines-only sources (DILG disclosures, DTI CMCI)"
-git push --quiet --force origin "$BRANCH"
+  commit --quiet -m "Refresh the Philippines-only sources (DILG disclosures, DTI CMCI)" || exit 1
+git push --quiet --force origin "$BRANCH" || exit 1
 
-body=$(mktemp)
+body=$(mktemp "$scratch/issue.XXXXXX") || exit 1
 {
   echo 'The weekly refresh of the sources that only answer Philippine connections found changes.'
   echo
@@ -200,13 +218,11 @@ body=$(mktemp)
   echo
   cat "$report"
 } > "$body"
-issue_body "$CHANGED_TITLE" "$body" || true
+issue_body "$CHANGED_TITLE" "$body" || exit 1
 
-# An earlier outage is over once a refresh actually produces a review.
-close_issue_if_open "$FAILED_TITLE" || true
 log "Pushed $BRANCH and updated the review issue."
 
 if [ "$(failure_count)" -gt 0 ]; then
   exit 1
 fi
-exit 0
+close_issue_if_open "$FAILED_TITLE"

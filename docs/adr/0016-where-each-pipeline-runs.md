@@ -42,8 +42,8 @@ Four weekly runs died before the first line of work.
    when a dataset is older than its limit, naming the command that refreshes it. A source that
    cannot be reached *from that runner* is reported as "not attempted — refreshed from the
    Philippines", not as a failure. The freshness step is scoped the same way: the GitHub run fails
-   on the datasets it can refresh, warns about the two Philippine-only ones, and fails on those only
-   past twice their limit — when the local job has stopped too.
+   on the datasets it can refresh and warns about the published Philippine snapshots. The Mac
+   job reports actual Philippine refresh failures separately.
 4. **Failure still reaches a person from both places.** The GitHub run ends red when a source it
    attempted failed. The local run opens or updates an issue titled "Philippines-only refresh
    failed", and closes it after a clean run, because no GitHub job watches those two any more.
@@ -56,3 +56,7 @@ Four weekly runs died before the first line of work.
 - A pipeline's location is now part of its contract: adding a source means deciding where it can
   be reached and saying so in `docs/data-pipelines.md`.
 - `lastVerified` is still a person's date. Freshness here measures retrieval, never verification.
+
+**Update, 5 December 2026.** The published timestamp stays fixed after a successful read with no
+substantive changes. GitHub therefore warns on Philippine snapshots at any age beyond their limit.
+The Mac refresh reports actual failures and only closes its failure issue after a clean run.

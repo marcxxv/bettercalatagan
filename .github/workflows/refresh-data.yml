@@ -10,7 +10,7 @@ name: Refresh data
 # addresses, so from a GitHub runner they fail every week no matter what the
 # data says. They are refreshed weekly from a Philippine connection instead
 # (scripts/local-refresh.sh, ADR 0016), and the "Data freshness" step below
-# still fails this run when either dataset has gone too long without a read.
+# reports the age of the published Philippine snapshots.
 on:
   schedule:
     - cron: '17 1 * * 1' # Mondays 09:17 Philippine time
@@ -118,8 +118,11 @@ jobs:
             case "$2" in
               success) echo "| $1 | success |" ;;
               skipped)
-                if [ "$PH_ONLY" != 'true' ]; then echo "| $1 | not attempted — refreshed from the Philippines |"
-                else echo "| $1 | skipped |"; fi ;;
+                if [ "${3:-}" = ph ] && [ "$PH_ONLY" != 'true' ]; then
+                  echo "| $1 | not attempted — scheduled from the Philippines |"
+                else
+                  echo "| $1 | skipped — prerequisite did not pass |"
+                fi ;;
               *) echo "| $1 | $2 |" ;;
             esac
           }
@@ -130,13 +133,13 @@ jobs:
             echo
             echo "| Source | Outcome |"
             echo "| --- | --- |"
-            row "DILG FDP portal" "$FDP"
-            row "SRE extraction" "$SRE"
+            row "DILG FDP portal" "$FDP" ph
+            row "SRE extraction" "$SRE" ph
             row "PSA OpenSTAT" "$PSA"
             row "Internet Archive" "$ARCHIVE"
             row "Archived PDF text" "$DOCTEXT"
             row "DPWH projects" "$DPWH"
-            row "DTI CMCI" "$CMCI"
+            row "DTI CMCI" "$CMCI" ph
             row "PSA poverty" "$POVERTY"
           } >> "$RUNNER_TEMP/report.md"
           cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
@@ -202,13 +205,13 @@ jobs:
             *" failure "*) echo "::error::At least one source failed; see the Source runs table in the summary."; exit 1 ;;
           esac
 
-      # The alarm that replaces "the Philippine sources failed again": a
-      # dataset nobody has re-read within its limit fails the run and names the
-      # command that refreshes it, so silence is never mistaken for freshness.
-      # --scope=github: this runner only fails on what it can refresh. The two
-      # Philippine-only datasets warn here (the local job acts on them) and only
-      # fail once they are past twice their limit — the sign that the local job
-      # has stopped too and nobody is reading them.
+      # The Mac job reports failed Philippine source reads separately. A
+      # published snapshot can stay unchanged across successful runs.
       - name: Data freshness
         if: always()
-        run: node scripts/data-freshness.mjs --github --scope=github >> "$GITHUB_STEP_SUMMARY"
+        env:
+          PH_ONLY: ${{ vars.PH_ONLY_SOURCES || 'false' }}
+        run: |
+          scope=(--scope=github)
+          if [ "$PH_ONLY" = 'true' ]; then scope=(); fi
+          node scripts/data-freshness.mjs --github "${scope[@]}" >> "$GITHUB_STEP_SUMMARY"

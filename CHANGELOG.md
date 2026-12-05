@@ -23,8 +23,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The weekly run now checks **data freshness** instead of reachability: a dataset past its age limit
   (45 days for quarterly and monthly sources, 400 for census and annual ones) fails it and names the
   command that refreshes it (`npm run data:freshness`). Each runner fails only on what it can
-  refresh: the GitHub run warns about the Philippine-only datasets and fails on them only past
-  twice their limit, when the local job has evidently stopped too.
+  refresh. GitHub warns on published Philippine snapshots and manual map boundaries. The Mac job
+  reports Philippine source failures and keeps the issue open until a clean run.
+- Refresh reports distinguish skipped prerequisites from Philippine-only scheduling and include
+  substantive changes to archived PDF text.
 - Dependency advisories cleared (site and assistant): Astro, `cross-spawn`, `minimatch`, and
   `ws` through Wrangler. Both audits are back to zero.
 

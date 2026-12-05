@@ -37,12 +37,13 @@ const DATASETS = [
   { file: 'psa-population.json', label: 'PSA census by barangay', field: 'retrievedAt', maxDays: 400, where: 'GitHub' },
   { file: 'psa-poverty.json', label: 'PSA poverty statistics', field: 'retrievedAt', maxDays: 400, where: 'GitHub' },
   { file: 'cmci.json', label: 'DTI competitiveness index', field: 'retrievedAt', maxDays: 400, where: 'Philippines' },
-  { file: 'barangay-boundaries.json', label: 'Barangay boundaries', field: 'retrievedAt', maxDays: 400, where: 'GitHub' },
+  { file: 'barangay-boundaries.json', label: 'Barangay boundaries', field: 'retrievedAt', maxDays: 400, where: 'Manual' },
 ];
 
 const REFRESH = {
   'Philippines': 'scripts/local-refresh.sh (from a Philippine connection)',
-  'GitHub': 'npm run data:refresh (or the weekly workflow)',
+  'GitHub': 'the weekly workflow',
+  'Manual': 'npm run boundaries:fetch',
 };
 
 const github = process.argv.includes('--github');
@@ -70,33 +71,20 @@ for (const dataset of DATASETS) {
   const valid = at && !Number.isNaN(at.getTime());
   const days = valid ? Math.floor((now - at.getTime()) / DAY) : null;
 
-  // A runner only fails on a dataset it can refresh. The weekly GitHub run
-  // cannot read the Philippine-only sources, so their staleness is a warning
-  // there (the local job is the one that can act), but past twice the limit it
-  // is an error: that means the local job has stopped as well, and nobody is
-  // reading the data at all.
-  const elsewhere = scope === 'github' ? dataset.where === 'Philippines' : scope === 'ph' ? dataset.where !== 'Philippines' : false;
-  const limit = elsewhere ? dataset.maxDays * 2 : dataset.maxDays;
-  const status = !valid
-    ? 'no timestamp'
-    : days > limit
-      ? 'too old'
-      : days > dataset.maxDays
-        ? elsewhere
-          ? 'refresh from the Philippines'
-          : 'too old'
-        : days > dataset.maxDays * 0.75
-          ? 'ageing'
-          : 'ok';
-  if (status === 'too old' || status === 'no timestamp') overdue += 1;
-  if (github && (status === 'ageing' || status === 'refresh from the Philippines')) {
-    const note =
-      status === 'refresh from the Philippines'
-        ? `${dataset.label} was last read ${days} days ago, past its ${dataset.maxDays}-day limit, and this runner cannot refresh it. Run ${REFRESH[dataset.where]}.`
-        : `${dataset.label} was last read ${days} days ago (limit ${dataset.maxDays}). Refresh with ${REFRESH[dataset.where]}.`;
-    console.log(`::warning file=src/data/generated/${dataset.file}::${note}`);
+  // A successful read with no changes leaves the published timestamp alone.
+  // Each scheduled job can judge freshness only for the sources it just ran.
+  const inScope = dataset.where !== 'Manual' && (
+    !scope || dataset.where === (scope === 'ph' ? 'Philippines' : 'GitHub')
+  );
+  const status = !valid ? 'no timestamp' : days > dataset.maxDays ? 'too old'
+    : days > dataset.maxDays * 0.75 ? 'ageing' : 'ok';
+  const fails = ((!scope && !github) || inScope) && (status === 'too old' || status === 'no timestamp');
+  if (fails) overdue += 1;
+  if (github && status !== 'ok' && !fails) {
+    const note = valid ? `was last recorded ${days} days ago (limit ${dataset.maxDays})` : 'has no timestamp';
+    console.log(`::warning file=src/data/generated/${dataset.file}::${dataset.label} ${note}. Refresh with ${REFRESH[dataset.where]}.`);
   }
-  rows.push({ ...dataset, when: valid ? at.toISOString().slice(0, 10) : '—', days, status, elsewhere });
+  rows.push({ ...dataset, when: valid ? at.toISOString().slice(0, 10) : '—', days, status, fails });
 }
 
 if (github) {
@@ -108,8 +96,8 @@ if (github) {
     const mark =
       row.status === 'ok' || row.status === 'ageing'
         ? row.status
-        : row.status === 'refresh from the Philippines'
-          ? 'refreshed from the Philippines — run pending there'
+        : !row.fails
+          ? `${row.status} (warning)`
           : `**${row.status}**`;
     console.log(`| ${row.label} | ${row.when} | ${age} | ${row.maxDays} d | ${row.where} | ${mark} |`);
   }
@@ -123,8 +111,8 @@ if (github) {
 }
 
 if (overdue > 0) {
-  const names = rows.filter((row) => row.status === 'too old' || row.status === 'no timestamp').map((row) => row.label);
-  const how = [...new Set(rows.filter((row) => row.status !== 'ok').map((row) => REFRESH[row.where]))];
+  const names = rows.filter((row) => row.fails).map((row) => row.label);
+  const how = [...new Set(rows.filter((row) => row.fails).map((row) => REFRESH[row.where]))];
   const message = `${overdue} dataset${overdue === 1 ? '' : 's'} past the freshness limit: ${names.join(', ')}. Refresh with: ${how.join('; ')}.`;
   if (github) console.log(`::error::${message}`);
   else console.error(`\n${message}`);
