@@ -136,8 +136,9 @@ Two schedules, because two sources answer only Philippine connections (ADR 0016)
 6. Ends **red** if a source it attempted failed, so GitHub notifies the maintainer.
 7. Runs `npm run data:freshness`: a dataset past its age limit (45 days for the quarterly and
    monthly sources, 400 for census and annual ones) fails the run and names the command that
-   refreshes it. This is the alarm that catches a source broken for weeks now that the
-   Philippine-only pipelines are not attempted here.
+   refreshes it. The step runs with `--scope=github`, so this runner fails only on the datasets it
+   can refresh: the two Philippine-only datasets warn once past their limit and fail only past
+   twice it — the sign that the local job has stopped as well and nobody is reading them.
 
 **The Philippine-only refresh** is `scripts/local-refresh.sh`, run weekly (Mondays 10:00) by the
 LaunchAgent `ph.bettercalatagan.dilg-refresh` on the maintainer's Mac, from a dedicated clone at

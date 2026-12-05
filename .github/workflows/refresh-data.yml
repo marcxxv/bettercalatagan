@@ -205,6 +205,10 @@ jobs:
       # The alarm that replaces "the Philippine sources failed again": a
       # dataset nobody has re-read within its limit fails the run and names the
       # command that refreshes it, so silence is never mistaken for freshness.
+      # --scope=github: this runner only fails on what it can refresh. The two
+      # Philippine-only datasets warn here (the local job acts on them) and only
+      # fail once they are past twice their limit — the sign that the local job
+      # has stopped too and nobody is reading them.
       - name: Data freshness
         if: always()
-        run: node scripts/data-freshness.mjs --github >> "$GITHUB_STEP_SUMMARY"
+        run: node scripts/data-freshness.mjs --github --scope=github >> "$GITHUB_STEP_SUMMARY"

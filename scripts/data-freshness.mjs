@@ -46,6 +46,13 @@ const REFRESH = {
 };
 
 const github = process.argv.includes('--github');
+const scopeArg = process.argv.find((arg) => arg.startsWith('--scope='));
+const scope = scopeArg ? scopeArg.slice('--scope='.length) : null;
+if (scope && !['github', 'ph'].includes(scope)) {
+  console.error(`Unknown --scope=${scope}; expected --scope=github or --scope=ph.`);
+  process.exit(2);
+}
+
 const DAY = 86_400_000;
 const now = Date.now();
 const rows = [];
@@ -62,12 +69,34 @@ for (const dataset of DATASETS) {
   const at = stamp ? new Date(stamp) : null;
   const valid = at && !Number.isNaN(at.getTime());
   const days = valid ? Math.floor((now - at.getTime()) / DAY) : null;
-  const status = !valid ? 'no timestamp' : days > dataset.maxDays ? 'too old' : days > dataset.maxDays * 0.75 ? 'ageing' : 'ok';
+
+  // A runner only fails on a dataset it can refresh. The weekly GitHub run
+  // cannot read the Philippine-only sources, so their staleness is a warning
+  // there (the local job is the one that can act), but past twice the limit it
+  // is an error: that means the local job has stopped as well, and nobody is
+  // reading the data at all.
+  const elsewhere = scope === 'github' ? dataset.where === 'Philippines' : scope === 'ph' ? dataset.where !== 'Philippines' : false;
+  const limit = elsewhere ? dataset.maxDays * 2 : dataset.maxDays;
+  const status = !valid
+    ? 'no timestamp'
+    : days > limit
+      ? 'too old'
+      : days > dataset.maxDays
+        ? elsewhere
+          ? 'refresh from the Philippines'
+          : 'too old'
+        : days > dataset.maxDays * 0.75
+          ? 'ageing'
+          : 'ok';
   if (status === 'too old' || status === 'no timestamp') overdue += 1;
-  if (status === 'ageing' && github) {
-    console.log(`::warning file=src/data/generated/${dataset.file}::${dataset.label} was last read ${days} days ago (limit ${dataset.maxDays}). Refresh with ${REFRESH[dataset.where]}.`);
+  if (github && (status === 'ageing' || status === 'refresh from the Philippines')) {
+    const note =
+      status === 'refresh from the Philippines'
+        ? `${dataset.label} was last read ${days} days ago, past its ${dataset.maxDays}-day limit, and this runner cannot refresh it. Run ${REFRESH[dataset.where]}.`
+        : `${dataset.label} was last read ${days} days ago (limit ${dataset.maxDays}). Refresh with ${REFRESH[dataset.where]}.`;
+    console.log(`::warning file=src/data/generated/${dataset.file}::${note}`);
   }
-  rows.push({ ...dataset, when: valid ? at.toISOString().slice(0, 10) : '—', days, status });
+  rows.push({ ...dataset, when: valid ? at.toISOString().slice(0, 10) : '—', days, status, elsewhere });
 }
 
 if (github) {
@@ -76,7 +105,12 @@ if (github) {
   console.log('| --- | --- | --- | --- | --- | --- |');
   for (const row of rows) {
     const age = row.days === null ? '—' : `${row.days} d`;
-    const mark = row.status === 'ok' ? 'ok' : row.status === 'ageing' ? 'ageing' : `**${row.status}**`;
+    const mark =
+      row.status === 'ok' || row.status === 'ageing'
+        ? row.status
+        : row.status === 'refresh from the Philippines'
+          ? 'refreshed from the Philippines — run pending there'
+          : `**${row.status}**`;
     console.log(`| ${row.label} | ${row.when} | ${age} | ${row.maxDays} d | ${row.where} | ${mark} |`);
   }
   console.log();

@@ -41,7 +41,9 @@ Four weekly runs died before the first line of work.
    retrieval timestamp each pipeline writes (`retrievedAt`/`generatedAt`) and fails the workflow
    when a dataset is older than its limit, naming the command that refreshes it. A source that
    cannot be reached *from that runner* is reported as "not attempted — refreshed from the
-   Philippines", not as a failure.
+   Philippines", not as a failure. The freshness step is scoped the same way: the GitHub run fails
+   on the datasets it can refresh, warns about the two Philippine-only ones, and fails on those only
+   past twice their limit — when the local job has stopped too.
 4. **Failure still reaches a person from both places.** The GitHub run ends red when a source it
    attempted failed. The local run opens or updates an issue titled "Philippines-only refresh
    failed", and closes it after a clean run, because no GitHub job watches those two any more.
