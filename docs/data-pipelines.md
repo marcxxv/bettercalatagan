@@ -111,7 +111,7 @@ score as 0.0000 (2018) is stored with `score: null`. Never read the LGU profile'
 
 ### Internet Archive index
 
-One CDX query; filters out plugin assets and cPanel files; de-duplicates by content digest;
+One CDX query with bounded retries for transient HTTP and network failures. Filters out plugin assets and cPanel files; de-duplicates by content digest;
 classifies by the filename the municipality chose (unmatched → `other`, never guessed).
 
 ## Scheduled refresh
@@ -142,7 +142,7 @@ Two schedules, because two sources answer only Philippine connections (ADR 0016)
    changes leave the published snapshot timestamps in place.
 
 **The Philippine-only refresh** is `scripts/local-refresh.sh`, run weekly (Mondays 10:00) by the
-LaunchAgent `ph.bettercalatagan.dilg-refresh` on the maintainer's Mac, from a dedicated clone at
+LaunchAgent `ph.bettercalatagan.refresh` on the maintainer's Mac, from a dedicated clone at
 `~/.cache/bettercalatagan-refresh`. It also runs `npm run check`, pushes branch `data/ph-refresh`
 only when something substantive changed, opens or updates "Philippines-only refresh ready for
 review", and — when a source fails — opens or updates "Philippines-only refresh failed" and closes

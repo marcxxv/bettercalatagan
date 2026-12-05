@@ -25,6 +25,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   command that refreshes it (`npm run data:freshness`). Each runner fails only on what it can
   refresh. GitHub warns on published Philippine snapshots and manual map boundaries. The Mac job
   reports Philippine source failures and keeps the issue open until a clean run.
+- The archive index retries transient Internet Archive errors before reporting a failed refresh.
 - Refresh reports distinguish skipped prerequisites from Philippine-only scheduling and include
   substantive changes to archived PDF text.
 - Dependency advisories cleared (site and assistant): Astro, `cross-spawn`, `minimatch`, and

@@ -20,6 +20,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { titleFrom } from './lib/doc-title.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -152,13 +153,34 @@ function sortKeys(value) {
   return value;
 }
 
+async function fetchIndex() {
+  // The archive sometimes returns a temporary 503 between successful reads.
+  const retryDelays = [3_000, 9_000, 27_000];
+  for (const delay of [...retryDelays, null]) {
+    let response;
+    let failure;
+    try {
+      response = await fetch(CDX, {
+        headers: { 'User-Agent': USER_AGENT },
+        signal: AbortSignal.timeout(180_000),
+      });
+    } catch (error) {
+      failure = error;
+    }
+    if (response?.ok) return response.json();
+    if (response) {
+      failure = new Error(`CDX returned HTTP ${response.status}`);
+      if (response.status !== 429 && response.status < 500) throw failure;
+      await response.body?.cancel();
+    }
+    if (delay === null) throw failure;
+    console.warn(`Internet Archive request failed (${failure.message}); retrying in ${delay / 1_000}s.`);
+    await sleep(delay);
+  }
+}
+
 async function build() {
-  const response = await fetch(CDX, {
-    headers: { 'User-Agent': USER_AGENT },
-    signal: AbortSignal.timeout(180_000),
-  });
-  if (!response.ok) throw new Error(`CDX returned HTTP ${response.status}`);
-  const rows = await response.json();
+  const rows = await fetchIndex();
   const [, ...entries] = rows;
 
   const documents = [];
